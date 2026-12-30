@@ -181,12 +181,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Launch the app. Guard startActivity: the activity may be stale/unlaunchable (e.g. the
-        // auto-launch-on-single-match path in AppDrawer can fire on an entry that no longer
-        // resolves), and an uncaught exception here would crash the launcher process.
-        val intent = Intent().apply {
-            setClassName(packageName, launchIntent)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Launch the app using official package launch intent if available, falling back to explicit activity.
+        // FLAG_ACTIVITY_RESET_TASK_IF_NEEDED ensures the app launches in its own separate task,
+        // allowing Back/Home navigation to properly return to the launcher.
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } ?: Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            if (launchIntent.isNotEmpty()) {
+                setClassName(packageName, launchIntent)
+            } else {
+                `package` = packageName
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
         try {
             context.startActivity(intent)

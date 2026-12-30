@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 
 /**
@@ -24,7 +26,9 @@ fun isAppDefaultLauncher(context: Context): Boolean {
         intent,
         PackageManager.MATCH_DEFAULT_ONLY
     )
-    return resolved?.activityInfo?.packageName == context.packageName
+    val isDefault = resolved?.activityInfo?.packageName == context.packageName
+    Log.d("LauncherRole", "isAppDefaultLauncher check: resolvedPackage=${resolved?.activityInfo?.packageName}, appPackage=${context.packageName}, isDefault=$isDefault")
+    return isDefault
 }
 
 /**
@@ -34,21 +38,54 @@ fun isAppDefaultLauncher(context: Context): Boolean {
  */
 fun buildDefaultLauncherIntent(context: Context): Intent {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        RoleManagerApi29.buildRoleIntent(context)?.let { return it }
+        val roleIntent = RoleManagerApi29.buildRoleIntent(context)
+        if (roleIntent != null && roleIntent.resolveActivity(context.packageManager) != null) {
+            Log.d("LauncherRole", "Using RoleManager ROLE_HOME intent")
+            return roleIntent
+        }
     }
-    return Intent(Settings.ACTION_HOME_SETTINGS)
+
+    // 1. Try ACTION_HOME_SETTINGS
+    val homeSettingsIntent = Intent(Settings.ACTION_HOME_SETTINGS)
+    if (homeSettingsIntent.resolveActivity(context.packageManager) != null) {
+        Log.d("LauncherRole", "Using ACTION_HOME_SETTINGS intent")
+        Toast.makeText(context, "Select 'Home app' and choose Entropy's Defiance", Toast.LENGTH_LONG).show()
+        return homeSettingsIntent
+    }
+
+    // 2. Try ACTION_MANAGE_DEFAULT_APPS_SETTINGS
+    val defaultAppsIntent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+    if (defaultAppsIntent.resolveActivity(context.packageManager) != null) {
+        Log.d("LauncherRole", "Using ACTION_MANAGE_DEFAULT_APPS_SETTINGS intent")
+        Toast.makeText(context, "Select 'Home app' and choose Entropy's Defiance", Toast.LENGTH_LONG).show()
+        return defaultAppsIntent
+    }
+
+    // 3. Fallback to CATEGORY_HOME intent
+    Log.d("LauncherRole", "Falling back to CATEGORY_HOME intent")
+    Toast.makeText(context, "Select 'Home app' and choose Entropy's Defiance", Toast.LENGTH_LONG).show()
+    return Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_HOME)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.Q)
 private object RoleManagerApi29 {
     fun buildRoleIntent(context: Context): Intent? {
-        val roleManager = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
-        if (roleManager != null &&
-            roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-            !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-        ) {
-            return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        return try {
+            val roleManager = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e("LauncherRole", "Error creating RoleManager intent: ${e.message}", e)
+            null
         }
-        return null
     }
 }

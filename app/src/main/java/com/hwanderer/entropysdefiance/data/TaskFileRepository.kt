@@ -44,6 +44,9 @@ class TaskFileRepository(private val context: Context) {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    private var lastLoggedSource: String? = null
+    private var lastLoggedTaskCount: Int? = null
     
     /**
      * Get the default file location for tasks.json
@@ -154,7 +157,12 @@ class TaskFileRepository(private val context: Context) {
         }
         return try {
             val tasksFile = json.decodeFromString<TasksFileJson>(jsonString)
-            Log.d(TAG, "Successfully read ${tasksFile.tasks.size} tasks from $source")
+            val count = tasksFile.tasks.size
+            if (lastLoggedTaskCount != count || lastLoggedSource != source) {
+                Log.d(TAG, "Read $count tasks from $source")
+                lastLoggedTaskCount = count
+                lastLoggedSource = source
+            }
             TaskReadResult.Success(tasksFile.tasks)
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing tasks JSON from $source: ${e.message}", e)
